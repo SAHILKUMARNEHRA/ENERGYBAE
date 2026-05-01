@@ -99,7 +99,7 @@
   const statusMessages = [
     "Uploading your bill...",
     "Extracting text from document...",
-    "AI is analyzing bill data...",
+    "Analyzing bill data...",
     "Parsing consumer details...",
     "Calculating solar requirements...",
     "Generating Excel report...",
@@ -126,7 +126,21 @@
       const formData = new FormData();
       formData.append("file", selectedFile);
 
-      const resp = await fetch("/api/upload", { method: "POST", body: formData });
+      const controller = new AbortController();
+      const timeoutMs = 240000;
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+      const slowHintId = setTimeout(() => {
+        progressStatus.textContent = "Server is processing... this can take a bit on free tier.";
+      }, 45000);
+
+      const resp = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+      clearTimeout(slowHintId);
       clearInterval(progressInterval);
 
       if (!resp.ok) {
@@ -145,7 +159,11 @@
       }
     } catch (err) {
       clearInterval(progressInterval);
-      showError(err.message);
+      if (err && err.name === "AbortError") {
+        showError("Request timed out. Please try again (free-tier servers can be slow).");
+      } else {
+        showError(err.message);
+      }
     }
   }
 

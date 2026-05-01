@@ -11,6 +11,7 @@ Endpoints:
 import os
 import uuid
 import logging
+import asyncio
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -133,7 +134,16 @@ async def upload_bill(file: UploadFile = File(...)):
 
     try:
         # Process through LangGraph pipeline
-        result = await process_bill(upload_path)
+        try:
+            result = await asyncio.wait_for(
+                process_bill(upload_path),
+                timeout=settings.UPLOAD_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            return UploadResponse(
+                success=False,
+                message="Processing timed out. Please try again (free-tier servers can be slow).",
+            )
 
         if not result.success:
             return UploadResponse(

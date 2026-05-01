@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     # File Upload
     MAX_FILE_SIZE_MB: int = 10
     ALLOWED_EXTENSIONS: str = "pdf,jpg,jpeg,png"
+    UPLOAD_TIMEOUT_SECONDS: int = 240
 
     # Google Sheets
     GOOGLE_SHEET_ID: str = "1B4ze7z-WpmbT6xAkHx-8jH3e1VY8ogmlyaJ798Wq7ZI"
