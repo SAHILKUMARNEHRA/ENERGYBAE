@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: energybae-backend
+    env: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GOOGLE_SHEET_ID
+        value: 1B4ze7z-WpmbT6xAkHx-8jH3e1VY8ogmlyaJ798Wq7ZI

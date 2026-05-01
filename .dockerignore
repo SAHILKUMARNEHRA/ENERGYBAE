@@ -1,0 +1,11 @@
+.git
+.github
+**/__pycache__/
+**/*.pyc
+.env
+credentials/
+uploads/
+output/
+*.xlsx
+*.log
+.DS_Store
