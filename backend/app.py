@@ -33,6 +33,15 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 JOBS: dict[str, dict] = {}
+PROCESS_SEMAPHORE = asyncio.Semaphore(1)
+
+
+def _run_process_bill_sync(path: str):
+    return asyncio.run(process_bill(path))
+
+
+def _run_update_sheet_sync(data):
+    return asyncio.run(update_google_sheet(data))
 
 # ---------------------
 # FastAPI App
@@ -140,18 +149,19 @@ async def upload_bill(file: UploadFile = File(...)):
 
     async def _run_job():
         try:
-            try:
-                result = await asyncio.wait_for(
-                    process_bill(upload_path),
-                    timeout=settings.UPLOAD_TIMEOUT_SECONDS,
-                )
-            except asyncio.TimeoutError:
-                JOBS[job_id] = {
-                    "status": "failed",
-                    "created_at": JOBS[job_id]["created_at"],
-                    "error": "Processing timed out. Please try again (free-tier servers can be slow).",
-                }
-                return
+            async with PROCESS_SEMAPHORE:
+                try:
+                    result = await asyncio.wait_for(
+                        asyncio.to_thread(_run_process_bill_sync, upload_path),
+                        timeout=settings.UPLOAD_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    JOBS[job_id] = {
+                        "status": "failed",
+                        "created_at": JOBS[job_id]["created_at"],
+                        "error": "Processing timed out. Please try again (free-tier servers can be slow).",
+                    }
+                    return
 
             if not result.success:
                 JOBS[job_id] = {
@@ -171,7 +181,7 @@ async def upload_bill(file: UploadFile = File(...)):
                     excel_filename = excel_files[0].name
 
                 try:
-                    sheet_result = await update_google_sheet(result.data)
+                    sheet_result = await asyncio.to_thread(_run_update_sheet_sync, result.data)
                     if sheet_result.get("success"):
                         sheet_url = sheet_result.get("sheet_url")
                     else:

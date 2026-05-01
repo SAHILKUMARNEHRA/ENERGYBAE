@@ -498,15 +498,15 @@ async def update_google_sheet(bill_data, consumer_column=None):
                     write_cell(f"{_col_letter(acol)}{row}", "", True)
 
         if bill_data.consumer_name:
-            write_cell(f"{_col_letter(slot_value_col)}{base_row + 1}", bill_data.consumer_name, create_block)
+            write_cell(f"{_col_letter(slot_value_col)}{base_row + 1}", bill_data.consumer_name, True)
         if bill_data.consumer_number:
-            write_cell(f"{_col_letter(slot_value_col)}{base_row + 2}", f"'{_digits_only(bill_data.consumer_number)}", create_block)
+            write_cell(f"{_col_letter(slot_value_col)}{base_row + 2}", f"'{_digits_only(bill_data.consumer_number)}", True)
         if bill_data.fixed_charges is not None:
-            write_cell(f"{_col_letter(slot_value_col)}{base_row + 3}", bill_data.fixed_charges)
+            write_cell(f"{_col_letter(slot_value_col)}{base_row + 3}", bill_data.fixed_charges, True)
         if bill_data.sanctioned_load_kw:
-            write_cell(f"{_col_letter(slot_value_col)}{base_row + 4}", f"{bill_data.sanctioned_load_kw}KW")
+            write_cell(f"{_col_letter(slot_value_col)}{base_row + 4}", f"{bill_data.sanctioned_load_kw}KW", True)
         if bill_data.connection_type:
-            write_cell(f"{_col_letter(slot_value_col)}{base_row + 5}", bill_data.connection_type)
+            write_cell(f"{_col_letter(slot_value_col)}{base_row + 5}", bill_data.connection_type, True)
 
         if bill_data.billing_month:
             month = _normalize_month(bill_data.billing_month)
@@ -526,9 +526,9 @@ async def update_google_sheet(bill_data, consumer_column=None):
                 if month and month in MONTHS_ORDER:
                     row = base_row + DATA_START_ROW + MONTHS_ORDER.index(month)
                     if entry.units_consumed is not None:
-                        write_cell(f"{_col_letter(units_col)}{row}", entry.units_consumed)
+                        write_cell(f"{_col_letter(units_col)}{row}", entry.units_consumed, True)
                     if entry.bill_amount is not None:
-                        write_cell(f"{_col_letter(amount_col)}{row}", entry.bill_amount)
+                        write_cell(f"{_col_letter(amount_col)}{row}", entry.bill_amount, True)
 
         if pending_updates:
             def do_batch():
