@@ -6,8 +6,12 @@ Does NOT overwrite formulas — writes only into non-formula input cells.
 """
 
 import logging
+import base64
+import json
+import os
 import random
 import re
+import tempfile
 import time
 from typing import Optional
 from datetime import datetime
@@ -28,6 +32,8 @@ CREDS_PATHS = [
 ]
 
 ROW_GAP = 10
+
+_CREDS_TMP_PATH: Optional[str] = None
 
 HEADER_DATA_ROWS = {
     "consumer_name": 1,
@@ -54,6 +60,24 @@ def _find_creds():
     for p in CREDS_PATHS:
         if p.exists():
             return str(p)
+    global _CREDS_TMP_PATH
+    if _CREDS_TMP_PATH and Path(_CREDS_TMP_PATH).exists():
+        return _CREDS_TMP_PATH
+    raw = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
+    b64 = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON_B64") or os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON_BASE64")
+    if not raw and not b64:
+        return None
+    try:
+        if b64:
+            raw = base64.b64decode(b64).decode("utf-8")
+        json.loads(raw)
+        tmp_path = Path(tempfile.gettempdir()) / "service_account.json"
+        tmp_path.write_text(raw, encoding="utf-8")
+        os.chmod(tmp_path, 0o600)
+        _CREDS_TMP_PATH = str(tmp_path)
+        return _CREDS_TMP_PATH
+    except Exception:
+        return None
     return None
 
 
