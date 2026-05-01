@@ -12,6 +12,7 @@ import os
 import uuid
 import logging
 import asyncio
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -30,6 +31,8 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+JOBS: dict[str, dict] = {}
 
 # ---------------------
 # FastAPI App
@@ -132,69 +135,109 @@ async def upload_bill(file: UploadFile = File(...)):
 
     logger.info(f"File uploaded: {file.filename} → {upload_filename} ({len(content)} bytes)")
 
-    try:
-        # Process through LangGraph pipeline
+    job_id = uuid.uuid4().hex[:12]
+    JOBS[job_id] = {"status": "processing", "created_at": time.time()}
+
+    async def _run_job():
         try:
-            result = await asyncio.wait_for(
-                process_bill(upload_path),
-                timeout=settings.UPLOAD_TIMEOUT_SECONDS,
-            )
-        except asyncio.TimeoutError:
-            return UploadResponse(
-                success=False,
-                message="Processing timed out. Please try again (free-tier servers can be slow).",
-            )
-
-        if not result.success:
-            return UploadResponse(
-                success=False,
-                message=f"Extraction failed: {result.error}",
-                extraction_method=result.extraction_method,
-            )
-
-        # Get the Excel filename from the output directory
-        excel_filename = None
-        sheet_url = None
-        if result.data:
-            # The pipeline already created the Excel file
-            output_dir = Path(settings.OUTPUT_DIR)
-            excel_files = sorted(output_dir.glob("solar_analysis_*.xlsx"), key=os.path.getmtime, reverse=True)
-            if excel_files:
-                excel_filename = excel_files[0].name
-
-            # Also prepare Google Sheet updates
             try:
-                sheet_result = await update_google_sheet(result.data)
-                if sheet_result.get("success"):
-                    sheet_url = sheet_result.get("sheet_url")
-                    logger.info(f"Google Sheet: {sheet_result.get('cells_updated')} cells prepared")
-                else:
-                    sheet_url = sheet_result.get("sheet_url")
-                    logger.warning(f"Google Sheet update failed: {sheet_result.get('error')}")
-            except Exception as sheet_err:
-                logger.warning(f"Google Sheet error (non-fatal): {sheet_err}")
-                sheet_url = "https://docs.google.com/spreadsheets/d/1bJO0jp1uaFPs0Gu0NfZNV9-kHXm8Wd0bylW7c8srrwU/edit"
+                result = await asyncio.wait_for(
+                    process_bill(upload_path),
+                    timeout=settings.UPLOAD_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                JOBS[job_id] = {
+                    "status": "failed",
+                    "created_at": JOBS[job_id]["created_at"],
+                    "error": "Processing timed out. Please try again (free-tier servers can be slow).",
+                }
+                return
 
-        return UploadResponse(
-            success=True,
-            message="Bill processed successfully! Solar load analysis ready for download.",
-            extracted_data=result.data.model_dump() if result.data else None,
-            excel_filename=excel_filename,
-            confidence_score=result.data.confidence_score if result.data else None,
-            extraction_method=result.extraction_method,
-            sheet_url=sheet_url,
-        )
+            if not result.success:
+                JOBS[job_id] = {
+                    "status": "failed",
+                    "created_at": JOBS[job_id]["created_at"],
+                    "error": f"Extraction failed: {result.error}",
+                    "extraction_method": result.extraction_method,
+                }
+                return
 
-    except Exception as e:
-        logger.error(f"Processing error: {e}", exc_info=True)
+            excel_filename = None
+            sheet_url = None
+            if result.data:
+                output_dir = Path(settings.OUTPUT_DIR)
+                excel_files = sorted(output_dir.glob("solar_analysis_*.xlsx"), key=os.path.getmtime, reverse=True)
+                if excel_files:
+                    excel_filename = excel_files[0].name
+
+                try:
+                    sheet_result = await update_google_sheet(result.data)
+                    if sheet_result.get("success"):
+                        sheet_url = sheet_result.get("sheet_url")
+                    else:
+                        sheet_url = sheet_result.get("sheet_url")
+                except Exception as sheet_err:
+                    logger.warning(f"Google Sheet error (non-fatal): {sheet_err}")
+
+            JOBS[job_id] = {
+                "status": "done",
+                "created_at": JOBS[job_id]["created_at"],
+                "result": {
+                    "success": True,
+                    "message": "Bill processed successfully! Solar load analysis ready for download.",
+                    "extracted_data": result.data.model_dump() if result.data else None,
+                    "excel_filename": excel_filename,
+                    "confidence_score": result.data.confidence_score if result.data else None,
+                    "extraction_method": result.extraction_method,
+                    "sheet_url": sheet_url,
+                },
+            }
+        except Exception as e:
+            logger.error(f"Processing error: {e}", exc_info=True)
+            JOBS[job_id] = {
+                "status": "failed",
+                "created_at": JOBS[job_id]["created_at"],
+                "error": f"Processing error: {str(e)}",
+            }
+
+    asyncio.create_task(_run_job())
+
+    return UploadResponse(
+        success=True,
+        message="Processing started",
+        status="processing",
+        job_id=job_id,
+    )
+
+
+@app.get("/api/status/{job_id}", response_model=UploadResponse)
+async def job_status(job_id: str):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    status = job.get("status")
+    if status == "processing":
+        return UploadResponse(success=True, message="Processing", status="processing", job_id=job_id)
+    if status == "failed":
         return UploadResponse(
             success=False,
-            message=f"Processing error: {str(e)}",
+            message=str(job.get("error") or "Processing failed"),
+            status="failed",
+            job_id=job_id,
+            extraction_method=job.get("extraction_method"),
         )
-
-    finally:
-        # Clean up uploaded file (optional — keep for debugging)
-        pass
+    payload = job.get("result") or {}
+    return UploadResponse(
+        success=payload.get("success", True),
+        message=payload.get("message", "Done"),
+        status="done",
+        job_id=job_id,
+        extracted_data=payload.get("extracted_data"),
+        excel_filename=payload.get("excel_filename"),
+        confidence_score=payload.get("confidence_score"),
+        extraction_method=payload.get("extraction_method"),
+        sheet_url=payload.get("sheet_url"),
+    )
 
 
 @app.get("/api/download/{filename}")

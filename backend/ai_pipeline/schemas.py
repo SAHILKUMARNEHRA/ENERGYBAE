@@ -50,6 +50,8 @@ class UploadResponse(BaseModel):
     """API response for bill upload."""
     success: bool
     message: str
+    status: Optional[str] = None
+    job_id: Optional[str] = None
     extracted_data: Optional[dict] = None
     excel_filename: Optional[str] = None
     confidence_score: Optional[float] = None

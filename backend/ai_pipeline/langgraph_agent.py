@@ -705,9 +705,9 @@ async def process_bill(file_path: str) -> ExtractionResult:
     }
 
     try:
-        # Reset pipeline to pick up any code changes
         global _pipeline
-        _pipeline = None
+        if settings.DEBUG:
+            _pipeline = None
 
         final_state = get_pipeline().invoke(initial_state)
 

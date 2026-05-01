@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8000
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     # File Upload
     MAX_FILE_SIZE_MB: int = 10

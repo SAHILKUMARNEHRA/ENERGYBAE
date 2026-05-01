@@ -149,6 +149,13 @@
       }
 
       const data = await resp.json();
+      if (data && data.status === "processing" && data.job_id) {
+        progressFill.style.width = "95%";
+        progressStatus.textContent = "Server is processing... please wait.";
+        await pollJob(data.job_id);
+        return;
+      }
+
       progressFill.style.width = "100%";
       progressStatus.textContent = "Complete!";
 
@@ -165,6 +172,32 @@
         showError(err.message);
       }
     }
+  }
+
+  async function pollJob(jobId) {
+    const maxMs = 8 * 60 * 1000;
+    const start = Date.now();
+    while (Date.now() - start < maxMs) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const r = await fetch(`/api/status/${encodeURIComponent(jobId)}`);
+      const d = await r.json().catch(() => null);
+      if (!r.ok) {
+        throw new Error((d && (d.detail || d.message)) || `Server error (${r.status})`);
+      }
+      if (d && d.status === "processing") {
+        continue;
+      }
+      if (d && d.status === "failed") {
+        throw new Error(d.message || "Processing failed");
+      }
+      if (d && d.status === "done") {
+        progressFill.style.width = "100%";
+        progressStatus.textContent = "Complete!";
+        setTimeout(() => showResults(d), 400);
+        return;
+      }
+    }
+    throw new Error("Processing is taking too long. Please try again.");
   }
 
   analyzeBtn.addEventListener("click", uploadAndProcess);
